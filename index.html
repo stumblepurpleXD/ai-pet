@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Emotional AI Pet</title>
+<style>
+body{
+    margin:0;
+    overflow:hidden;
+    background:#1f1f28;
+    color:white;
+    font-family:Arial,sans-serif;
+}
+#world{
+    position:relative;
+    width:100vw;
+    height:100vh;
+}
+#pet{
+    position:absolute;
+    width:50px;
+    height:50px;
+    border-radius:50%;
+    background:purple;
+    transform:translate(-25px,-25px);
+    transition:all 0.2s ease;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    box-shadow:0 0 20px rgba(180,0,255,0.6);
+}
+.eye{
+    position:absolute;
+    width:8px;
+    height:8px;
+    background:white;
+    border-radius:50%;
+}
+.eye-left{
+    left:12px;
+    top:12px;
+}
+.eye-right{
+    right:12px;
+    top:12px;
+}
+.pupil{
+    position:absolute;
+    width:4px;
+    height:4px;
+    background:black;
+    border-radius:50%;
+}
+#fov{
+    position:absolute;
+    pointer-events:none;
+}
+.food{
+    position:absolute;
+    width:14px;
+    height:14px;
+    background:lime;
+    border-radius:50%;
+    transform:translate(-7px,-7px);
+    box-shadow:0 0 8px rgba(0,255,0,0.8);
+    animation:foodPulse 1s infinite;
+}
+@keyframes foodPulse{
+    0%,100%{transform:translate(-7px,-7px) scale(1);}
+    50%{transform:translate(-7px,-7px) scale(1.2);}
+}
+#brain{
+    position:fixed;
+    left:10px;
+    top:10px;
+    width:340px;
+    background:#2e2e3a;
+    padding:10px;
+    border-radius:10px;
+    max-height:80vh;
+    overflow-y:auto;
+}
+#content{display:block;}
+button{
+    margin-bottom:8px;
+    background:#3a3a45;
+    color:white;
+    border:1px solid #555;
+    padding:8px 12px;
+    border-radius:5px;
+    cursor:pointer;
+    transition:all 0.2s;
+}
+button:hover{
+    background:#4a4a55;
+    border-color:#777;
+}
+.stat-bar{
+    display:flex;
+    align-items:center;
+    margin:8px 0;
+}
+.stat-label{
+    width:100px;
+    font-size:12px;
+}
+.stat-fill{
+    flex:1;
+    height:12px;
+    background:#1f1f28;
+    border-radius:3px;
+    overflow:hidden;
+    margin:0 8px;
+}
+.stat-value{
+    height:100%;
+    border-radius:3px;
+    transition:width 0.3s;
+}
+.mood{
+    font-size:32px;
+    text-align:center;
+    margin:10px 0;
+}
+.emotion-text{
+    font-size:11px;
+    color:#aaa;
+    margin:5px 0;
+    font-style:italic;
+}
+hr{
+    border:none;
+    border-top:1px solid #444;
+    margin:8px 0;
+}
+</style>
+</head>
+<body>
+<div id="world">
+    <canvas id="fov"></canvas>
+    <div id="pet">
+        <div class="eye eye-left"><div class="pupil"></div></div>
+        <div class="eye eye-right"><div class="pupil"></div></div>
+    </div>
+</div>
+
+<div id="brain">
+    <button id="toggle">Hide Brain</button>
+    <div id="content">
+        <div class="mood" id="mood">😐</div>
+        <div id="thought"></div>
+        <div class="emotion-text" id="emotionalState"></div>
+        <hr>
+        
+        <div class="stat-bar">
+            <div class="stat-label">Hunger</div>
+            <div class="stat-fill"><div class="stat-value" id="hungerBar" style="background:#ff6b6b; width:50%;"></div></div>
+        </div>
+        
+        <div class="stat-bar">
+            <div class="stat-label">Energy</div>
+            <div class="stat-fill"><div class="stat-value" id="energyBar" style="background:#4ecdc4; width:80%;"></div></div>
+        </div>
+        
+        <div class="stat-bar">
+            <div class="stat-label">Happiness</div>
+            <div class="stat-fill"><div class="stat-value" id="happinessBar" style="background:#ffd93d; width:70%;"></div></div>
+        </div>
+        
+        <div class="stat-bar">
+            <div class="stat-label">Trust</div>
+            <div class="stat-fill"><div class="stat-value" id="trustBar" style="background:#a8e6cf; width:30%;"></div></div>
+        </div>
+        
+        <div class="stat-bar">
+            <div class="stat-label">Stress</div>
+            <div class="stat-fill"><div class="stat-value" id="stressBar" style="background:#ff8c42; width:20%;"></div></div>
+        </div>
+        
+        <hr>
+        <div id="stats"></div>
+        <div id="memory"></div>
+    </div>
+</div>
+
+<script>
+const petEl = document.getElementById("pet");
+const canvas = document.getElementById("fov");
+const ctx = canvas.getContext("2d");
+
+function resize(){
+ canvas.width=innerWidth;
+ canvas.height=innerHeight;
+}
+resize();
+addEventListener("resize",resize);
+
+let brain = JSON.parse(localStorage.getItem("petBrain")) || {
+ trust:0,
+ hunger:20,
+ energy:80,
+ happiness:70,
+ stress:0,
+ rememberedFood:null,
+ mood:"neutral",
+ personality:"curious"
+};
+
+let pet={
+ x:innerWidth/2,
+ y:innerHeight/2,
+ angle:0,
+ speed:1.2,
+ thought:"I exist.",
+ emotionalState:"Feeling calm..."
+};
+
+let mouse={x:0,y:0};
+
+document.addEventListener("mousemove",e=>{
+ mouse.x=e.clientX;
+ mouse.y=e.clientY;
+});
+
+let foods=[];
+
+function spawnFood(){
+ const d=document.createElement("div");
+ d.className="food";
+ const x=100+Math.random()*(innerWidth-200);
+ const y=100+Math.random()*(innerHeight-200);
+ d.style.left=x+"px";
+ d.style.top=y+"px";
+ document.getElementById("world").appendChild(d);
+ foods.push({x,y,el:d});
+}
+
+for(let i=0;i<5;i++) spawnFood();
+
+let lastPet=0;
+
+document.addEventListener("keydown",e=>{
+ if(e.key.toLowerCase()==="p"){
+   const dist=Math.hypot(mouse.x-pet.x,mouse.y-pet.y);
+   if(dist<80){
+      const now=Date.now();
+      if(now-lastPet>3000){
+        lastPet=now;
+        brain.trust+=5;
+        brain.happiness+=10;
+        brain.stress=Math.max(0,brain.stress-5);
+        pet.thought="The giant pointer is nice :)";
+        pet.emotionalState="Feeling loved and appreciated!";
+      }else{
+        pet.thought="Too many pets at once!";
+        pet.emotionalState="Getting overwhelmed...";
+        brain.stress+=5;
+      }
+   }
+ }
+});
+
+document.getElementById("toggle").onclick=()=>{
+ const c=document.getElementById("content");
+ if(c.style.display==="none"){
+   c.style.display="block";
+   toggle.textContent="Hide Brain";
+ }else{
+   c.style.display="none";
+   toggle.textContent="Show Brain";
+ }
+};
+
+function canSee(tx,ty){
+ let dx=tx-pet.x;
+ let dy=ty-pet.y;
+ let dist=Math.hypot(dx,dy);
+ if(dist>180) return false;
+
+ let target=Math.atan2(dy,dx);
+ let diff=Math.atan2(
+   Math.sin(target-pet.angle),
+   Math.cos(target-pet.angle)
+ );
+
+ return Math.abs(diff)<Math.PI/4;
+}
+
+function getMood(){
+ if(brain.stress>70) return {emoji:"😰", mood:"anxious"};
+ if(brain.hunger>80) return {emoji:"😫", mood:"starving"};
+ if(brain.energy<20) return {emoji:"😴", mood:"exhausted"};
+ if(brain.happiness>80) return {emoji:"😄", mood:"ecstatic"};
+ if(brain.happiness>60) return {emoji:"😊", mood:"happy"};
+ if(brain.happiness<30) return {emoji:"😞", mood:"sad"};
+ if(brain.trust>60) return {emoji:"🥰", mood:"affectionate"};
+ return {emoji:"😐", mood:"neutral"};
+}
+
+function updateEmotions(){
+ // Hunger increases stress and decreases happiness
+ if(brain.hunger>60){
+   brain.stress+=0.5;
+   brain.happiness-=0.3;
+ }
+ 
+ // Low energy makes pet sad
+ if(brain.energy<30){
+   brain.happiness-=0.2;
+ }
+ 
+ // High trust gives happiness boost
+ if(brain.trust>40){
+   brain.happiness=Math.min(100,brain.happiness+0.2);
+   brain.stress=Math.max(0,brain.stress-0.1);
+ }
+ 
+ // Movement burns energy
+ brain.energy-=0.05;
+ 
+ // Stress naturally decreases over time
+ brain.stress=Math.max(0,brain.stress-0.02);
+ 
+ // Cap all values
+ brain.hunger=Math.min(100,Math.max(0,brain.hunger+0.03));
+ brain.energy=Math.min(100,Math.max(0,brain.energy));
+ brain.happiness=Math.min(100,Math.max(0,brain.happiness));
+ brain.stress=Math.min(100,Math.max(0,brain.stress));
+}
+
+function updateAI(){
+ updateEmotions();
+ 
+ // Personality-based behaviors
+ const cursorDist=Math.hypot(mouse.x-pet.x,mouse.y-pet.y);
+ 
+ let visibleFood=foods.find(f=>canSee(f.x,f.y));
+
+ if(brain.energy<15){
+   // Pet is tired - finds safe spot
+   pet.thought="So... tired...";
+   pet.emotionalState="Just need to rest...";
+   pet.speed=0.3;
+ }else if(brain.hunger>70){
+   // Desperate for food
+   if(visibleFood){
+     pet.thought="FOOD! FOOD! FOOD!";
+     pet.emotionalState="Ravenous!";
+     brain.rememberedFood={x:visibleFood.x,y:visibleFood.y};
+     pet.angle=Math.atan2(
+       visibleFood.y-pet.y,
+       visibleFood.x-pet.x
+     );
+     pet.speed=2.0;
+   }else if(brain.rememberedFood){
+     pet.thought="I KNOW where food is!";
+     pet.emotionalState="Must find that food!";
+     pet.angle=Math.atan2(
+        brain.rememberedFood.y-pet.y,
+        brain.rememberedFood.x-pet.x
+     );
+     pet.speed=1.8;
+   }else{
+     pet.thought="Where is the FOOD?!";
+     pet.emotionalState="Desperate...";
+     pet.angle+= (Math.random()-0.5)*0.5;
+     pet.speed=1.5;
+   }
+ }else if(visibleFood && brain.hunger>40){
+   // Motivated to eat
+   pet.thought="Oh! Food over there!";
+   pet.emotionalState="Getting closer...";
+   brain.rememberedFood={x:visibleFood.x,y:visibleFood.y};
+   pet.angle=Math.atan2(
+     visibleFood.y-pet.y,
+     visibleFood.x-pet.x
+   );
+   pet.speed=1.4;
+ }else if(brain.trust>50 && cursorDist<300){
+   // Friendly with the player
+   pet.thought="Friend! I like you!";
+   pet.emotionalState="Feeling sociable...";
+   pet.angle=Math.atan2(
+      mouse.y-pet.y,
+      mouse.x-pet.x
+   );
+   pet.speed=1.2;
+ }else if(brain.stress>60 && cursorDist<150){
+   // Stressed - runs away
+   pet.thought="Too much! Too much!";
+   pet.emotionalState="Need space right now...";
+   pet.angle=Math.atan2(
+      mouse.y-pet.y,
+      mouse.x-pet.x
+   )+Math.PI;
+   pet.speed=1.8;
+ }else if(brain.happiness<40){
+   // Sad - wanders aimlessly
+   pet.thought="Life is slow today...";
+   pet.emotionalState="Feeling down...";
+   pet.angle+= (Math.random()-0.5)*0.2;
+   pet.speed=0.7;
+ }else{
+   // Normal exploring
+   pet.thought="Exploring...";
+   pet.emotionalState="Feeling curious!";
+   pet.angle+= (Math.random()-0.5)*0.3;
+   pet.speed=1.2;
+ }
+
+ pet.x+=Math.cos(pet.angle)*pet.speed;
+ pet.y+=Math.sin(pet.angle)*pet.speed;
+
+ pet.x=Math.max(30,Math.min(innerWidth-30,pet.x));
+ pet.y=Math.max(30,Math.min(innerHeight-30,pet.y));
+
+ foods.forEach((f,i)=>{
+   if(Math.hypot(f.x-pet.x,f.y-pet.y)<25){
+      pet.thought="Yum! Delicious!";
+      pet.emotionalState="Satisfied and happy!";
+      brain.hunger=Math.max(0,brain.hunger-40);
+      brain.happiness=Math.min(100,brain.happiness+15);
+      brain.energy=Math.min(100,brain.energy+10);
+
+      f.el.remove();
+      foods.splice(i,1);
+
+      if(Math.random()>0.3) spawnFood();
+   }
+ });
+
+ localStorage.setItem(
+   "petBrain",
+   JSON.stringify(brain)
+ );
+
+ petEl.style.left=pet.x+"px";
+ petEl.style.top=pet.y+"px";
+ 
+ // Update eyes to look at cursor
+ const eyeLeftPupil=petEl.querySelector(".eye-left .pupil");
+ const eyeRightPupil=petEl.querySelector(".eye-right .pupil");
+ 
+ const angle=Math.atan2(mouse.y-pet.y,mouse.x-pet.x);
+ const pupilOffset=2;
+ eyeLeftPupil.style.left=(pupilOffset*Math.cos(angle))+"px";
+ eyeLeftPupil.style.top=(pupilOffset*Math.sin(angle))+"px";
+ eyeRightPupil.style.left=(pupilOffset*Math.cos(angle))+"px";
+ eyeRightPupil.style.top=(pupilOffset*Math.sin(angle))+"px";
+
+ const moodData=getMood();
+ document.getElementById("mood").textContent=moodData.emoji;
+
+ document.getElementById("thought").innerHTML =
+ "<b>Thought:</b> "+pet.thought;
+ 
+ document.getElementById("emotionalState").textContent=
+ pet.emotionalState;
+
+ document.getElementById("hungerBar").style.width=brain.hunger+"%";
+ document.getElementById("energyBar").style.width=brain.energy+"%";
+ document.getElementById("happinessBar").style.width=brain.happiness+"%";
+ document.getElementById("trustBar").style.width=brain.trust+"%";
+ document.getElementById("stressBar").style.width=brain.stress+"%";
+
+ document.getElementById("stats").innerHTML =
+ "<b>Status:</b> "+moodData.mood.toUpperCase()+
+ "<br>Trust: "+Math.round(brain.trust)+
+ "<br>Personality: "+(brain.trust>50?"Social":"Cautious");
+
+ document.getElementById("memory").innerHTML =
+ "<br><b>Memory</b><br>"+
+ (brain.rememberedFood ?
+ ("Food nearby at ("+
+ Math.round(brain.rememberedFood.x)+","+
+ Math.round(brain.rememberedFood.y)+")")
+ :
+ "No food memories yet");
+
+ drawFOV();
+}
+
+function drawFOV(){
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+
+ ctx.beginPath();
+ ctx.moveTo(pet.x,pet.y);
+ ctx.arc(
+   pet.x,
+   pet.y,
+   180,
+   pet.angle-Math.PI/4,
+   pet.angle+Math.PI/4
+ );
+ ctx.closePath();
+
+ ctx.fillStyle="rgba(180,0,255,0.15)";
+ ctx.fill();
+}
+
+setInterval(updateAI,50);
+</script>
+</body>
+</html>
